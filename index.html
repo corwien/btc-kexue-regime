@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>刻学 · BTC 市场体制引擎 V3</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { background: #060b14; color: #e2e8f0; font-family: 'Noto Sans SC', 'DM Mono', sans-serif; min-height: 100vh; width: 100%; }
+        .container { max-width: 100%; margin: 0 auto; padding: 0 16px; }
+        .header { background: linear-gradient(180deg, #0c1220 0%, #060b14 100%); border-bottom: 1px solid #15202e; padding: 18px 20px; }
+        .card { background: #0c1220; border: 1px solid #15202e; border-radius: 10px; padding: 18px; margin-bottom: 14px; }
+        h1 { font-size: 24px; font-weight: 700; background: linear-gradient(135deg, #6366f1, #a78bfa); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .pill { background: rgba(100,116,139,0.18); color: #64748b; font-size: 10px; padding: 2px 7px; border-radius: 4px; font-weight: 600; font-family: 'DM Mono', monospace; display: inline-block; }
+        .bar { background: #1a2332; border-radius: 3px; height: 5px; width: 100%; overflow: hidden; }
+        .bar-fill { height: 100%; border-radius: 3px; transition: width 1s cubic-bezier(.22,1,.36,1); }
+        .gauge { text-align: center; min-width: 70px; }
+        .tabs { display: flex; gap: 2px; border-bottom: 1px solid #15202e; margin-bottom: 14px; }
+        .tab-btn { background: transparent; color: #4b5e73; border: none; padding: 9px 20px; font-size: 13px; cursor: pointer; border-bottom: 2px solid transparent; transition: all .2s; }
+        .tab-btn.active { background: #15202e; color: #e2e8f0; font-weight: 600; border-bottom-color: #6366f1; }
+        .grid { display: grid; gap: 10px; }
+        .grid-6 { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+        .text-center { text-align: center; }
+        .flex { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+        .justify-between { justify-content: space-between; }
+        .loading { display: flex; align-items: center; justify-content: center; height: 100vh; }
+        .pulse { animation: pulse 2s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
+        .green { color: #22c55e; } .red { color: #ef4444; } .yellow { color: #eab308; }
+        table { width: 100%; border-collapse: collapse; font-size: 12px; overflow-x: auto; }
+        th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid #0a0f1a; }
+        th { color: #4b5e73; font-weight: 500; font-size: 11px; }
+        tr:hover { background: #15202e; cursor: pointer; }
+        .badge { padding: 2px 8px; border-radius: 4px; font-weight: 600; font-family: 'DM Mono'; font-size: 12px; }
+        .badge-green { background: rgba(34,197,94,0.2); color: #22c55e; }
+        .badge-yellow { background: rgba(234,179,8,0.2); color: #eab308; }
+        .badge-red { background: rgba(239,68,68,0.2); color: #ef4444; }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <div class="loading">
+            <div style="text-align: center;">
+                <div style="font-size: 32px; margin-bottom: 16px;" class="pulse">₿</div>
+                <div style="color: #4b5e73;">正在获取实时市场数据...</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const HISTORICAL_PERIODS = [
+            {id:1,label:"2018-Q4 崩盘",period:"2018-10~12",btcChange:-51.5,macro:15,trend:5,breadth:10,rotation:20,vix:85,fgi:8,spCorr:0.35,altPerf:-65,dominance:55,outcome:"decline",desc:"全面崩溃：美联储加息末期"},
+            {id:2,label:"2019-Q1 筑底",period:"2019-01~03",btcChange:10.8,macro:30,trend:25,breadth:20,rotation:30,vix:60,fgi:15,spCorr:0.28,altPerf:-5,dominance:52,outcome:"sideways",desc:"底部震荡"},
+            {id:3,label:"2019-Q2 反弹",period:"2019-04~06",btcChange:236.6,macro:55,trend:80,breadth:65,rotation:70,vix:45,fgi:75,spCorr:0.15,altPerf:45,dominance:62,outcome:"rally",desc:"Libra 白皮书引爆"},
+            {id:4,label:"2020-03 疫情",period:"2020-02~03",btcChange:-39,macro:5,trend:10,breadth:5,rotation:10,vix:95,fgi:5,spCorr:0.82,altPerf:-55,dominance:65,outcome:"decline",desc:"流动性危机"},
+            {id:5,label:"2020-Q3 DeFi",period:"2020-07~09",btcChange:17.4,macro:65,trend:55,breadth:80,rotation:85,vix:35,fgi:55,spCorr:0.45,altPerf:120,dominance:58,outcome:"rally",desc:"DeFi 夏天"},
+            {id:6,label:"2021-Q1 机构",period:"2021-01~04",btcChange:100,macro:80,trend:90,breadth:75,rotation:65,vix:30,fgi:82,spCorr:0.52,altPerf:85,dominance:62,outcome:"rally",desc:"机构入场"},
+            {id:7,label:"2021-Q2 禁令",period:"2021-05~07",btcChange:-39.7,macro:55,trend:20,breadth:25,rotation:30,vix:70,fgi:18,spCorr:0.30,altPerf:-50,dominance:45,outcome:"decline",desc:"中国禁令"},
+            {id:8,label:"2021-Q4 二次顶",period:"2021-10~11",btcChange:60.5,macro:70,trend:85,breadth:55,rotation:75,vix:35,fgi:78,spCorr:0.48,altPerf:95,dominance:42,outcome:"rally",desc:"山寨季"},
+            {id:9,label:"2022-Q2 LUNA",period:"2022-04~06",btcChange:-58.7,macro:10,trend:5,breadth:5,rotation:15,vix:90,fgi:6,spCorr:0.72,altPerf:-75,dominance:48,outcome:"decline",desc:"LUNA 崩盘"},
+            {id:10,label:"2022-Q4 FTX",period:"2022-10~12",btcChange:-15.4,macro:20,trend:15,breadth:15,rotation:20,vix:80,fgi:12,spCorr:0.55,altPerf:-30,dominance:40,outcome:"decline",desc:"FTX 暴雷"},
+            {id:11,label:"2023-Q1 复苏",period:"2023-01~03",btcChange:72.7,macro:50,trend:65,breadth:55,rotation:50,vix:40,fgi:55,spCorr:0.60,altPerf:35,dominance:48,outcome:"rally",desc:"银行危机"},
+            {id:12,label:"2023-Q4 ETF",period:"2023-10~12",btcChange:55.6,macro:65,trend:75,breadth:60,rotation:55,vix:30,fgi:70,spCorr:0.55,altPerf:40,dominance:54,outcome:"rally",desc:"ETF 预期"},
+            {id:13,label:"2024-Q1 获批",period:"2024-01~03",btcChange:69,macro:75,trend:88,breadth:70,rotation:60,vix:25,fgi:80,spCorr:0.50,altPerf:55,dominance:54,outcome:"rally",desc:"ETF 获批"},
+            {id:14,label:"2024-Q3 震荡",period:"2024-07~09",btcChange:-6,macro:55,trend:45,breadth:40,rotation:50,vix:45,fgi:42,spCorr:0.58,altPerf:-15,dominance:57,outcome:"sideways",desc:"获利回吐"},
+            {id:15,label:"2024-Q4 大选",period:"2024-10~12",btcChange:47.6,macro:78,trend:85,breadth:72,rotation:70,vix:28,fgi:78,spCorr:0.48,altPerf:60,dominance:58,outcome:"rally",desc:"Trump 当选"},
+            {id:16,label:"2025-Q1 回调",period:"2025-01~03",btcChange:-10.8,macro:48,trend:35,breadth:30,rotation:35,vix:55,fgi:28,spCorr:0.62,altPerf:-25,dominance:61,outcome:"sideways",desc:"关税冲击"}
+        ];
+
+        const clamp = (v,lo,hi) => Math.max(lo, Math.min(hi, v));
+        const cosineSim = (a,b) => {
+            let dot=0,mA=0,mB=0;
+            for(let i=0;i<a.length;i++){dot+=a[i]*b[i];mA+=a[i]*a[i];mB+=b[i]*b[i];}
+            return dot/(Math.sqrt(mA)*Math.sqrt(mB));
+        };
+        const regimeVec = p => [p.macro,p.trend,p.breadth,p.rotation,100-p.vix,p.fgi,p.spCorr*100,(p.altPerf+100)/2,p.dominance];
+
+        async function fetchData() {
+            try {
+                const [btcRes, ethRes, solRes, fgiRes, globalRes] = await Promise.allSettled([
+                    fetch("https://api.coingecko.com/api/v3/coins/bitcoin?localization=false&tickers=false&community_data=false&developer_data=false&sparkline=true"),
+                    fetch("https://api.coingecko.com/api/v3/coins/ethereum"),
+                    fetch("https://api.coingecko.com/api/v3/coins/solana"),
+                    fetch("https://api.alternative.me/fng/?limit=30"),
+                    fetch("https://api.coingecko.com/api/v3/global")
+                ]);
+
+                const parse = r => r.status==="fulfilled" && r.value.ok ? r.value.json() : null;
+                const btc = await parse(btcRes);
+                const eth = await parse(ethRes);
+                const sol = await parse(solRes);
+                const fgi = await parse(fgiRes);
+                const global = await parse(globalRes);
+
+                const btcPrice = btc?.market_data?.current_price?.usd || 87500;
+                const btc30d = btc?.market_data?.price_change_percentage_30d || -5.2;
+                const btc7d = btc?.market_data?.price_change_percentage_7d || -2.1;
+                const btc24h = btc?.market_data?.price_change_percentage_24h || -0.8;
+                const btcAth = btc?.market_data?.ath?.usd || 109000;
+                const btcFromAth = ((btcPrice - btcAth) / btcAth * 100);
+                const dominance = global?.data?.market_cap_percentage?.btc || 60;
+                const fgiValue = fgi?.data?.[0]?.value ? parseInt(fgi.data[0].value) : 50;
+
+                const eth30d = eth?.market_data?.price_change_percentage_30d || -12;
+                const sol30d = sol?.market_data?.price_change_percentage_30d || -15;
+                const altPerf = ((eth30d + sol30d) / 2) - btc30d;
+
+                const trend = clamp(Math.round(50 + ((btc7d*2 + btc30d*1.5 + (btcFromAth>-10?30:0)) / 3) * 1.8), 0, 100);
+                const macro = clamp(Math.round(50 + (btc30d*0.5 + (fgiValue-50)*0.4)), 0, 100);
+                const breadth = clamp(Math.round(50 + ((eth30d+sol30d)/4)*2), 0, 100);
+                const rotation = clamp(Math.round(50 + altPerf*1.5), 0, 100);
+                const vix = clamp(Math.round(Math.abs(btc24h)*8 + (100-fgiValue)*0.3), 0, 100);
+                const spCorr = clamp(dominance > 60 ? 0.6+(dominance-60)*0.02 : 0.4+dominance*0.003, 0, 1);
+
+                let regime = "Stress", regimeColor = "#ef4444";
+                if (trend > 60 && rotation < 45) { regime = "BTC Bull"; regimeColor = "#22c55e"; }
+                else if (breadth > 55 && rotation > 55) { regime = "Alt Season"; regimeColor = "#3b82f6"; }
+                else if (trend < 35 && fgiValue < 30) { regime = "Stress"; }
+                else if (trend > 50) { regime = "BTC Bull"; regimeColor = "#22c55e"; }
+
+                return {
+                    btcPrice, btc30d, btc7d, btc24h, btcFromAth, btcAth,
+                    macro, trend, breadth, rotation, vix, fgi: fgiValue,
+                    spCorr, altPerf: Math.round(altPerf*10)/10, dominance: Math.round(dominance*10)/10,
+                    regime, regimeColor,
+                    totalMcap: global?.data?.total_market_cap?.usd || 2.8e12,
+                    sparkline: btc?.market_data?.sparkline_7d?.price || []
+                };
+            } catch(e) {
+                console.error(e);
+                return null;
+            }
+        }
+
+        function render(data) {
+            const dims = [
+                {key:"macro",label:"宏观面",icon:"🌐"},
+                {key:"trend",label:"趋势",icon:"📈"},
+                {key:"breadth",label:"广度",icon:"📊"},
+                {key:"rotation",label:"轮动",icon:"🔄"},
+                {key:"fgi",label:"恐贪指数",icon:"😱"},
+                {key:"dominance",label:"BTC 主导",icon:"👑"}
+            ];
+
+            const cur = regimeVec(data);
+            const similarities = HISTORICAL_PERIODS.map(p => ({
+                ...p, similarity: Math.round(cosineSim(cur, regimeVec(p))*100)
+            })).sort((a,b) => b.similarity - a.similarity);
+
+            const top10 = similarities.slice(0, 10);
+            const outcomeProbs = {rally:{prob:0,count:0},sideways:{prob:0,count:0},decline:{prob:0,count:0}};
+            top10.forEach(p => { outcomeProbs[p.outcome].count++; outcomeProbs[p.outcome].prob += p.similarity; });
+            const total = Object.values(outcomeProbs).reduce((a,b) => a + b.prob, 0);
+            Object.keys(outcomeProbs).forEach(k => { outcomeProbs[k].prob = Math.round(outcomeProbs[k].prob / total * 100); });
+
+            const fgiColor = data.fgi < 25 ? "red" : data.fgi < 45 ? "yellow" : "green";
+            const chg = v => (v>=0?"+":"") + v.toFixed(1) + "%";
+            const chgClass = v => v>=0?"green":"red";
+
+            document.getElementById('app').innerHTML = `
+                <div class="header">
+                    <div class="container flex justify-between">
+                        <div>
+                            <h1>刻学 · 市场体制引擎 V3</h1>
+                            <div style="margin-top:4px;display:flex;gap:8px;align-items:center;">
+                                <span style="font-size:11px;color:#4b5e73;">Real-Time Data</span>
+                                <div style="width:6px;height:6px;border-radius:50%;background:#22c55e;" class="pulse"></div>
+                                <span style="font-size:10px;color:#2a3a4e;">${new Date().toLocaleTimeString()}</span>
+                                <button onclick="location.reload()" style="background:#15202e;border:1px solid #1e2d3d;border-radius:4px;padding:2px 8px;color:#64748b;font-size:10px;cursor:pointer;">刷新</button>
+                            </div>
+                        </div>
+                        <div style="text-align:right;">
+                            <div style="font-size:10px;color:#4b5e73;">BTC / USD</div>
+                            <div style="font-size:24px;font-weight:700;font-family:'DM Mono';">$${data.btcPrice.toLocaleString()}</div>
+                            <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:2px;">
+                                <span class="pill" style="color:${data.btc24h>=0?'#22c55e':'#ef4444'};">24h ${chg(data.btc24h)}</span>
+                                <span class="pill" style="color:${data.btc7d>=0?'#22c55e':'#ef4444'};">7d ${chg(data.btc7d)}</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="container" style="margin-top:14px;">
+                    <div class="card" style="background:linear-gradient(135deg,#0c1220 0%,${data.regimeColor}08 100%);border:1px solid ${data.regimeColor}25;">
+                        <div class="flex justify-between" style="margin-bottom:14px;">
+                            <div style="display:flex;gap:10px;align-items:center;">
+                                <div style="width:12px;height:12px;border-radius:50%;background:${data.regimeColor};box-shadow:0 0 16px ${data.regimeColor}60;" class="pulse"></div>
+                                <span style="font-size:18px;font-weight:700;color:${data.regimeColor};">${data.regime}</span>
+                                <span class="pill" style="color:${data.regimeColor};">LIVE</span>
+                            </div>
+                            <div class="flex">
+                                <div class="text-center">
+                                    <div style="font-size:10px;color:#4b5e73;">恐惧贪婪</div>
+                                    <div style="font-size:18px;font-weight:700;font-family:'DM Mono';" class="${fgiColor}">${data.fgi}</div>
+                                </div>
+                                <div class="text-center">
+                                    <div style="font-size:10px;color:#4b5e73;">BTC 主导率</div>
+                                    <div style="font-size:18px;font-weight:700;font-family:'DM Mono';color:#6366f1;">${data.dominance}%</div>
+                                </div>
+                                <div class="text-center">
+                                    <div style="font-size:10px;color:#4b5e73;">距 ATH</div>
+                                    <div style="font-size:18px;font-weight:700;font-family:'DM Mono';" class="${chgClass(data.btcFromAth)}">${data.btcFromAth.toFixed(1)}%</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="grid grid-6">
+                            ${dims.map(d => {
+                                const v = data[d.key];
+                                const c = v>60?'#22c55e':v>35?'#eab308':'#ef4444';
+                                return `<div>
+                                    <div style="display:flex;justify-content:space-between;margin-bottom:3px;">
+                                        <span style="font-size:11px;color:#64748b;">${d.icon} ${d.label}</span>
+                                        <span style="font-size:11px;font-weight:600;font-family:'DM Mono';color:${c};">${v}</span>
+                                    </div>
+                                    <div class="bar"><div class="bar-fill" style="width:${v}%;background:${c};"></div></div>
+                                </div>`;
+                            }).join('')}
+                        </div>
+                    </div>
+                </div>
+
+                <div class="container">
+                    <div class="tabs">
+                        <button class="tab-btn active" onclick="switchTab('regime')">⬡ 情景引擎</button>
+                        <button class="tab-btn" onclick="switchTab('analogs')">⏱ 历史类比</button>
+                        <button class="tab-btn" onclick="switchTab('heatmap')">▦ 热力图</button>
+                    </div>
+
+                    <div id="tab-regime">
+                        <div class="card">
+                            <div style="font-size:11px;color:#4b5e73;text-transform:uppercase;margin-bottom:12px;font-weight:600;">⬡ 体制聚类</div>
+                            <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">
+                                ${[
+                                    {name:"Stress",color:"#ef4444",desc:"Risk-Off / BTC 弱势 / 广度差"},
+                                    {name:"BTC↓ QQQ↑",color:"#eab308",desc:"BTC 走弱但科技股尚可"},
+                                    {name:"BTC Bull",color:"#22c55e",desc:"BTC 主导上涨 / 趋势确立"},
+                                    {name:"Alt Season",color:"#3b82f6",desc:"资金轮动山寨 / 广度好"}
+                                ].map(r => `
+                                    <div style="background:${r.name===data.regime?r.color+'0a':'#0a0f1a'};border:1px solid ${r.name===data.regime?r.color+'40':'#15202e'};border-radius:8px;padding:14px;">
+                                        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+                                            <div style="width:10px;height:10px;border-radius:50%;background:${r.color};"></div>
+                                            <span style="font-weight:600;font-size:13px;">${r.name}</span>
+                                            ${r.name===data.regime?'<span class="pill" style="color:'+r.color+';">NOW</span>':''}
+                                        </div>
+                                        <div style="font-size:11px;color:#4b5e73;line-height:1.6;">${r.desc}</div>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="tab-analogs" style="display:none;">
+                        <div class="card">
+                            <div style="font-size:11px;color:#4b5e73;text-transform:uppercase;margin-bottom:14px;font-weight:600;">⏱ 历史类比</div>
+                            <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:18px;">
+                                ${Object.entries(outcomeProbs).map(([k,v]) => {
+                                    const lbl = k==="rally"?"↗ 反弹":k==="sideways"?"→ 横盘":"↘ 下跌";
+                                    const color = k==="rally"?"#22c55e":k==="sideways"?"#eab308":"#ef4444";
+                                    return `<div style="background:${color}06;border:1px solid ${color}20;border-radius:8px;padding:14px;">
+                                        <div style="display:flex;justify-content:space-between;align-items:center;">
+                                            <span style="color:${color};font-weight:600;">${lbl}</span>
+                                            <span style="color:${color};font-weight:700;font-size:30px;font-family:'DM Mono';">${v.prob}%</span>
+                                        </div>
+                                    </div>`;
+                                }).join('')}
+                            </div>
+                            <table>
+                                <thead><tr><th>时期</th><th>匹配度</th><th>BTC 走势</th><th>结果</th></tr></thead>
+                                <tbody>
+                                    ${top10.map(p => {
+                                        const badgeClass = p.similarity>85?"badge-green":p.similarity>75?"badge-yellow":"badge-red";
+                                        const outcomeLbl = p.outcome==="rally"?"↗ 反弹":p.outcome==="sideways"?"→ 横盘":"↘ 下跌";
+                                        const outcomeColor = p.outcome==="rally"?"#22c55e":p.outcome==="sideways"?"#eab308":"#ef4444";
+                                        return `<tr>
+                                            <td><div style="font-weight:500;">${p.label}</div><div style="font-size:10px;color:#2a3a4e;">${p.period}</div></td>
+                                            <td><span class="badge ${badgeClass}">${p.similarity}%</span></td>
+                                            <td style="font-family:'DM Mono';" class="${p.btcChange>=0?'green':'red'}">${p.btcChange>0?'+':''}${p.btcChange}%</td>
+                                            <td style="color:${outcomeColor};">${outcomeLbl}</td>
+                                        </tr>`;
+                                    }).join('')}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div id="tab-heatmap" style="display:none;">
+                        <div class="card">
+                            <div style="font-size:11px;color:#4b5e73;text-transform:uppercase;margin-bottom:14px;font-weight:600;">▦ 全维度热力图</div>
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>时期</th>
+                                        ${dims.map(d => `<th style="text-align:center;">${d.icon}</th>`).join('')}
+                                        <th style="text-align:right;">结果</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr style="background:${data.regimeColor}08;border-bottom:2px solid ${data.regimeColor}30;">
+                                        <td style="font-weight:700;color:${data.regimeColor};">● 实时 · ${data.regime}</td>
+                                        ${dims.map(d => {
+                                            const v = data[d.key];
+                                            const hue = v>60?140:v>35?45:0;
+                                            return `<td style="text-align:center;"><div style="background:hsla(${hue},65%,42%,.22);color:hsl(${hue},65%,58%);border-radius:4px;padding:3px 0;font-weight:700;font-family:'DM Mono';">${v}</div></td>`;
+                                        }).join('')}
+                                        <td style="text-align:right;color:${data.regimeColor};font-weight:700;">—</td>
+                                    </tr>
+                                    ${similarities.map(p => `
+                                        <tr style="border-bottom:1px solid #080d16;">
+                                            <td style="position:sticky;left:0;background:#0c1220;">
+                                                <div style="display:flex;align-items:center;gap:4px;">
+                                                    <div style="width:3px;height:14px;border-radius:1px;background:${p.outcome==='rally'?'#22c55e':p.outcome==='sideways'?'#eab308':'#ef4444'};"></div>
+                                                    <div>
+                                                        <div style="font-size:11px;font-weight:500;">${p.label}</div>
+                                                        <div style="font-size:9px;color:#2a3a4e;">匹配 ${p.similarity}%</div>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            ${dims.map(d => {
+                                                const v = p[d.key];
+                                                const hue = v>60?140:v>35?45:0;
+                                                return `<td style="text-align:center;"><div style="background:hsla(${hue},65%,42%,.12);color:hsl(${hue},65%,52%);border-radius:3px;padding:2px 0;font-size:11px;font-family:'DM Mono';">${v}</div></td>`;
+                                            }).join('')}
+                                            <td style="text-align:right;">${p.outcome==='rally'?'↗ 反弹':p.outcome==='sideways'?'→ 横盘':'↘ 下跌'}</td>
+                                        </tr>
+                                    `).join('')}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div style="text-align:center;padding:24px 0 40px;font-size:10px;color:#1e2d3d;line-height:1.8;">
+                        <div style="color:#2a3a4e;margin-bottom:4px;">数据来源：CoinGecko API · Alternative.me Fear & Greed Index</div>
+                        刻学 · BTC Market Regime Engine V3 · 9D Cosine Similarity Analog System<br/>数据仅供研究参考，不构成投资建议
+                    </div>
+                </div>
+
+                <style>
+                    ::-webkit-scrollbar{width:3px;height:3px}
+                    ::-webkit-scrollbar-track{background:#0c1220}
+                    ::-webkit-scrollbar-thumb{background:#1e2d3d;border-radius:2px}
+                </style>
+            `;
+        }
+
+        function switchTab(tab) {
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            event.target.classList.add('active');
+            document.getElementById('tab-regime').style.display = tab==='regime'?'block':'none';
+            document.getElementById('tab-analogs').style.display = tab==='analogs'?'block':'none';
+            document.getElementById('tab-heatmap').style.display = tab==='heatmap'?'block':'none';
+        }
+
+        // Init
+        fetchData().then(data => {
+            if(data) render(data);
+        });
+    </script>
+</body>
+</html>
